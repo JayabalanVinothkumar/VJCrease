@@ -329,7 +329,7 @@ main[class*="a-"] .list>.mcard:nth-of-type(n+5),main[class*="a-"] .sch:nth-of-ty
 
 <script>
 "use strict";
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
@@ -533,6 +533,8 @@ async function espnDetail(seriesId, matchId) {
     lowest = last > 1 ? last - 1 : (last ? 1 : 0);
     items.sort((a, b) => (b.sequence || 0) - (a.sequence || 0));
   }
+  // ESPN sometimes adds the next ball before filling it in; leave those empty entries out
+  items = items.filter(c => c.shortText || c.text || c.preText || c.postText || c.dismissal?.dismissal || (c.batsman?.athlete?.displayName && c.bowler?.athlete?.displayName));
   const comments = items.map(mapComment);
 
   // innings, built from each player's per-innings figures
@@ -572,11 +574,19 @@ async function espnDetail(seriesId, matchId) {
 
   // who is at the crease right now
   let current = null;
-  const lastBall = items[0];
+  const curInn = innings.find(i => i.cur) || innings[innings.length - 1];
+  // the newest entry can have unnamed players and zeroed totals, so use the newest complete ball of this innings
+  const lastBall = items.find(c => c.batsman?.athlete?.displayName && c.bowler?.athlete?.displayName && (!curInn || c.period == null || +c.period === +curInn.no));
   if (state === "live" && lastBall) {
-    const bat = (o, star) => o?.athlete ? { name: o.athlete.displayName, r: o.totalRuns ?? o.runs, b: o.faced, f: o.fours, s: o.sixes, sr: o.faced ? (100 * (o.totalRuns ?? o.runs ?? 0) / o.faced) : null, cur: star ? 1 : 0, played: true } : null;
-    const bowl = (o, star) => o?.athlete ? { name: o.athlete.displayName + (star ? " *" : ""), o: oversFromBalls(o.balls) || o.overs, m: o.maidens, r: o.conceded, w: o.wickets, eco: o.balls ? o.conceded / (o.balls / 6) : null } : null;
+    const bat = (o, star) => o?.athlete?.displayName ? { id: o.athlete.id, name: o.athlete.displayName, r: o.totalRuns ?? o.runs, b: o.faced, f: o.fours, s: o.sixes, sr: o.faced ? (100 * (o.totalRuns ?? o.runs ?? 0) / o.faced) : null, cur: star ? 1 : 0, played: true } : null;
+    const bowl = (o, star) => o?.athlete?.displayName ? { name: o.athlete.displayName + (star ? " *" : ""), o: oversFromBalls(o.balls) || o.overs, m: o.maidens, r: o.conceded, w: o.wickets, eco: o.balls ? o.conceded / (o.balls / 6) : null } : null;
     current = { bat: [bat(lastBall.batsman, true), bat(lastBall.otherBatsman)].filter(Boolean), bowl: [bowl(lastBall.bowler, true), bowl(lastBall.otherBowler)].filter(Boolean), inn: lastBall.innings || {} };
+    // after a wicket, swap the dismissed batter for whoever the scorecard has as not out
+    const same = (a, b) => a.id != null && b.id != null ? String(a.id) === String(b.id) : a.name === b.name;
+    const isOut = b => curInn?.bat.some(q => q.played && q.out && same(q, b));
+    const notOut = (curInn?.bat || []).filter(q => q.played && !q.out && q.dis === "not out");
+    current.bat = current.bat.filter(b => !isOut(b));
+    for (const q of notOut) if (current.bat.length < 2 && !current.bat.some(b => same(b, q))) current.bat.push(q);
   }
 
   const note = t => (sum.notes || comp.notes || []).filter(n => n.type === t).map(n => n.text).join("; ");
