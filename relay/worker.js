@@ -14,7 +14,7 @@
 //
 // /api/* first tries ESPNcricinfo's JSON API. If that is refused, it loads the matching
 // espncricinfo.com page and returns the JSON data embedded in it (__NEXT_DATA__).
-// Optional: add a Worker secret RELAY_KEY so only your app can use the relay.
+// Required: add a Worker secret RELAY_KEY, and enter the same password in the app settings.
 
 const API = "https://hs-consumer-api.espncricinfo.com/v1/";
 const SITE = "https://www.espncricinfo.com";
@@ -45,7 +45,8 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     if (url.pathname === "/ping") return json({ ok: true, app: "crease-relay", keyRequired: !!env.RELAY_KEY }, 200, cors);
 
-    if (env.RELAY_KEY) {
+    if (!env.RELAY_KEY) return json({ error: "Set the RELAY_KEY secret on this Worker" }, 500, cors);
+    {
       const k = req.headers.get("x-relay-key") || url.searchParams.get("key");
       if (k !== env.RELAY_KEY) return json({ error: "Wrong or missing relay password" }, 401, cors);
     }
